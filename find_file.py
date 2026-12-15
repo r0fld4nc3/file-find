@@ -294,7 +294,7 @@ def print_results(results: list[tuple[Path, ScanResult]], matcher: Matcher) -> N
                     size = "<DIR>" if is_dir else adaptable_file_size(st.st_size)
                     if not is_dir:
                         total_file_size += st.st_size
-                    metadata = f"{size:>10}  {datetime.fromtimestamp(st.st_mtime):%Y-%m-%d}"
+                    metadata = f"{size:>10}  {datetime.fromtimestamp(st.st_mtime):%d-%m-%Y}"
                 except OSError:
                     is_dir = False
                     metadata = " " * 22
