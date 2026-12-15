@@ -17,7 +17,7 @@ from fnmatch import translate
 from functools import partial
 from itertools import groupby
 from pathlib import Path
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, Union
 
 _IS_WINDOWS: bool = platform.system().casefold() == "windows"
 
@@ -266,6 +266,12 @@ def osc8_link(text: str, path: Path) -> str:
     return f"\033]8;;{path.resolve().as_uri()}\033\\{text}\033]8;;\033\\"
 
 
+def percent_of(total: Union[float, int], part: Union[float, int], decimals: int = 1) -> str:
+    if not total:
+        return "0%"
+    return f"{part / total:.{decimals}%}"
+
+
 def print_results(results: list[tuple[Path, ScanResult]], matcher: Matcher) -> None:
     # results is a [(root_path_1, ScanResult), (root_path_2, ScanResult)]
 
@@ -309,7 +315,7 @@ def print_results(results: list[tuple[Path, ScanResult]], matcher: Matcher) -> N
                 print(f"    {n:0{digits}d}. {MUTED}{metadata}{RESET}  {osc8_link(name, f)}")
 
     print(
-        f"\nScanned {total_scanned:,}. Matched {total_found:,}. Took {adaptable_time_notation(total_time)}. Total size {adaptable_file_size(total_file_size)}"
+        f"\nScanned {total_scanned:,}. Matched {total_found:,} ({percent_of(total_scanned, total_found)}). Took {adaptable_time_notation(total_time)}. Total size {adaptable_file_size(total_file_size)}"
     )
 
 
