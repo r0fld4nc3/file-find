@@ -119,24 +119,24 @@ Scanned 268,886. Matched 3. Took 412 ms. Total size 120.1 MB
 
 ## Installing on Linux
 
-Pick one of the options below. Replace `/path/to/find_file.py` with the actual location of the script.
+Pick one of the options below, and replace `/path/to/repo` with the folder where you cloned or downloaded it.
 
 ### Option 1: shell alias (quickest)
 
 **bash** (`~/.bashrc`) or **zsh** (`~/.zshrc`):
 
 ```bash
-alias ff='uv run /path/to/find_file.py'
+alias ff='uv run /path/to/repo/src/find_file.py'
 # or without uv:
-alias ff='python3 /path/to/find_file.py'
+alias ff='python3 /path/to/repo/src/find_file.py'
 ```
 
 **fish**:
 
 ```fish
-alias --save ff 'uv run /path/to/find_file.py'
+alias --save ff 'uv run /path/to/repo/src/find_file.py'
 # or without uv:
-alias --save ff 'python3 /path/to/find_file.py'
+alias --save ff 'python3 /path/to/repo/src/find_file.py'
 ```
 
 ### Option 2: put it on your PATH
@@ -144,9 +144,9 @@ alias --save ff 'python3 /path/to/find_file.py'
 1. Make it executable and link it into a folder on your `PATH`:
 
    ```bash
-   chmod +x /path/to/find_file.py
+   chmod +x /path/to/repo/src/find_file.py
    mkdir -p ~/.local/bin
-   ln -s /path/to/find_file.py ~/.local/bin/ff
+   ln -s /path/to/repo/src/find_file.py ~/.local/bin/ff
    ```
 
 2. Check that `~/.local/bin` is on your `PATH` (it is on most distros):
