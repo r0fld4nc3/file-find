@@ -1,6 +1,6 @@
 # ff: find files by keyword
 
-A small CLI that recursively searches one or more folders for files whose names contain any of the given keywords. Search can optionally be limited to certain file types, or done by file type alone to list every file of that type.
+A small CLI that recursively searches one or more folders for files whose names contain any of the given keywords. Search can optionally be limited to certain file types, or done by file type alone to list every file of that type. Folders are scanned in parallel by several worker processes.
 
 ## Requirements
 
@@ -10,10 +10,10 @@ A small CLI that recursively searches one or more folders for files whose names 
 ## Usage
 
 ```
-ff ROOT [ROOT ...] [-k KEYWORD [KEYWORD ...]] [-f TYPE [TYPE ...]] [-id] [-ih]
+ff ROOT [ROOT ...] [-k KEYWORD [KEYWORD ...]] [-f TYPE [TYPE ...]] [-id] [-ih] [-j JOBS]
 ```
 
-At least one of `-k` or `-f` is required.
+At least one of `-k` or `-f` is required. Running `ff` with no arguments shows the full help, including examples.
 
 | Argument | Description |
 | --- | --- |
@@ -22,6 +22,7 @@ At least one of `-k` or `-f` is required.
 | `-f`, `--file-types` | One or more file extensions to restrict results to, with or without the dot (`blend` or `.blend`). Used without `-k`, it lists every file of those types. Supports wildcards: `*` matches anything, `?` matches one character and `[0-9]` matches one digit, so `'blend*'` matches `.blend`, `.blend1`, `.blend2` and so on. Quote patterns with wildcards so the shell doesn't expand them first. Repeatable flag. |
 | `-id`, `--include-dirs` | Also return folders whose names contain a keyword. Folders match on keywords only, and `-f` doesn't apply to them. Files inside a matched folder are still searched as usual. Has no effect without `-k`. |
 | `-ih`, `--include-hidden` | Also search hidden files and folders (names starting with `.`, plus files with the hidden attribute on Windows). Hidden are skipped by default. |
+| `-j`, `--jobs` | Number of worker processes scanning at the same time (default: 16). Values below 1 fall back to the default. |
 | `-h`, `--help` | Show the help text. |
 
 ### Examples
@@ -81,23 +82,39 @@ Include hidden folders such as `.config`:
 ff ~ -k aliases -ih
 ```
 
-`ff` exits with code `0` when it finds at least one match and `1` when nothing is found, so it can be used in scripts, for example `ff ~/Downloads -k invoice && echo "found some"`.
+Scan a spinning hard drive with fewer workers:
+
+```bash
+ff /mnt/hdd -f blend -j 4
+```
+
+`ff` exits with code `0` when it finds at least one match and `1` when nothing is found, so it can be used in scripts, for example `ff ~/Downloads -k invoice && echo "found some"`. Stopping a scan with Ctrl+C exits with code `130`.
 
 ### Output
 
-Results are grouped by root, then by folder relative to that root:
+While scanning, each root gets a live progress line on stderr that updates in place. When a root finishes, its line shows the final count and the time it took:
 
 ```
-/mnt/disk2  3 matches in 412 ms
+'/mnt/disk2': 250,682 files scanned in 412 ms
+'/mnt/share': 18,204 files scanned...
+```
+
+Results are then grouped by root, then by folder relative to that root:
+
+```
+'/mnt/disk2':  3 matches in 412 ms
   * Projects/Characters/Stormtrooper/
     1.    61.2 MB  2023-08-02  Stormtrooper.blend
     2.    58.9 MB  2023-07-28  Stormtrooper.blend1
   * Projects/Characters/
     3.      <DIR>  2025-12-19  Stormtrooper_Rigged/
 
-Scanned 250682. Matched 3. Took 412 ms. Total size 120.1 MB
+Scanned 268,886. Matched 3. Took 412 ms. Total size 120.1 MB
 ```
 
+- Roots without matches are left out of the results, but still count towards the totals.
+- The last line sums up all roots: entries scanned, matches, the total time of the whole scan and the combined size of the matched files. Folders don't count towards the size.
+- Progress lines and warnings go to stderr, so only the results reach stdout when you pipe or redirect. When stderr isn't a terminal, each root gets one plain summary line instead of a live display.
 - In a terminal, matched keywords are highlighted, and folders and file names are clickable links in terminals that support them (Konsole, kitty, WezTerm, GNOME Terminal, Windows Terminal). Colour and links are turned off when the output is piped or redirected, or when the `NO_COLOR` environment variable is set.
 
 ## Installing on Linux
