@@ -50,6 +50,7 @@ Include Blender's numbered backups (`.blend1`, `.blend2`, ...):
 ff /mnt/disk2 -f 'blend*'
 ```
 
+List only the numbered backups:
 
 ```bash
 ff /mnt/disk2 -f 'blend[0-9]*'
@@ -81,6 +82,23 @@ ff ~ -k aliases -ih
 ```
 
 `ff` exits with code `0` when it finds at least one match and `1` when nothing is found, so it can be used in scripts, for example `ff ~/Downloads -k invoice && echo "found some"`.
+
+### Output
+
+Results are grouped by root, then by folder relative to that root:
+
+```
+/mnt/disk2  3 matches in 412 ms
+  * Projects/Characters/Stormtrooper/
+    1.    61.2 MB  2023-08-02  Stormtrooper.blend
+    2.    58.9 MB  2023-07-28  Stormtrooper.blend1
+  * Projects/Characters/
+    3.      <DIR>  2025-12-19  Stormtrooper_Rigged/
+
+Scanned 250682. Matched 3. Took 412 ms. Total size 120.1 MB
+```
+
+- In a terminal, matched keywords are highlighted, and folders and file names are clickable links in terminals that support them (Konsole, kitty, WezTerm, GNOME Terminal, Windows Terminal). Colour and links are turned off when the output is piped or redirected, or when the `NO_COLOR` environment variable is set.
 
 ## Installing on Linux
 

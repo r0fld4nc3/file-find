@@ -12,7 +12,7 @@ from datetime import datetime
 from fnmatch import fnmatchcase
 from itertools import groupby
 from pathlib import Path
-from typing import Optional, Union
+from typing import NamedTuple, Optional, Union
 
 _IS_WINDOWS: bool = platform.system().casefold() == "windows"
 
@@ -31,6 +31,12 @@ HL = _sgr("1;4;33")  # bold + underline + yellow
 MUTED = _sgr("38;5;248")  # light grey:
 LINK = _sgr("4;94")  # underline + bright blue
 RESET = _sgr("0")
+
+
+class ScanResult(NamedTuple):
+    total_scanned: int
+    found: list[Path]
+    elapsed: float  # seconds
 
 
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
@@ -54,11 +60,9 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "--file-types",
         nargs="+",
         action="extend",
-        help="One or more file types, with or without the dot. Wildcards allowed (quote them):"
-        " | blend: matches exact name"
-        " | 'blend*': matches anything\n"
-        " | 'blend[0-9]: matches one digit'\n"
-        " | 'blend?': matches one character",
+        help="One or more file types, with or without the dot. "
+        "Wildcards allowed, quote them: 'blend*' (anything after), "
+        "'blend?' (one character), 'blend[0-9]' (one digit).",
     )
 
     parser.add_argument(
@@ -85,6 +89,41 @@ def adaptable_file_size(n: float) -> str:
         n /= 1024
 
 
+def adaptable_time_notation(seconds: float) -> str:
+    """
+    Readable duration, picking the unit by size.
+    850 ms, 4.32 seconds, 2 minutes 5 seconds, 1 hour 3 minutes.
+    """
+    ms = round(seconds * 1000)
+    if ms < 1:
+        return "<1 ms"
+
+    if ms < 1000:
+        return f"{ms} ms"
+
+    if round(seconds, 2) < 60:
+        return f"{seconds:.2f} seconds"
+
+    total = round(seconds)
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+
+    def plural(value: int, name: str) -> str:
+        return f"{value} {name}" if value == 1 else f"{value} {name}s"
+
+    parts: list[str] = []
+    if hours:
+        parts.append(plural(hours, "hour"))
+
+    if minutes:
+        parts.append(plural(minutes, "minute"))
+
+    if secs and not hours:
+        parts.append(plural(secs, "second"))
+
+    return " ".join(parts)
+
+
 def osc8_link(text: str, path: Path) -> str:
     """Wrap text in OSC 8 hyperlink so it's clickable in supported terminals."""
     if not USE_COLOUR:
@@ -92,15 +131,21 @@ def osc8_link(text: str, path: Path) -> str:
     return f"\033]8;;{path.resolve().as_uri()}\033\\{text}\033]8;;\033\\"
 
 
-def print_results(results: list[tuple[Path, list[Path]]], kwords: list[str]) -> None:
-    total = sum(len(found) for _, found in results)
-    digits = len(str(total))
+def print_results(results: list[tuple[Path, ScanResult]], kwords: list[str]) -> None:
+    # results is a [(root_path_1, ScanResult), (root_path_2, ScanResult)]
+
+    total_scanned = sum(result.total_scanned for _, result in results)
+    total_found = sum(len(result.found) for _, result in results)
+    total_time = sum(result.elapsed for _, result in results)
+    digits = len(str(total_found))
     # Don't highlight when kwords is None
     pattern = re.compile("|".join(re.escape(k) for k in kwords), re.IGNORECASE) if kwords else None
     n = 0
+    total_file_size: float = 0
 
-    for root, found in results:
-        print(f"\n{root}  {len(found)} matches")
+    for root, result in results:
+        found = result.found
+        print(f"\n{root}  {len(found)} matches in {adaptable_time_notation(result.elapsed)}")
         found.sort(key=lambda p: (p.parent, p.name.casefold()))
 
         for folder, files in groupby(found, key=lambda p: p.parent):
@@ -111,6 +156,8 @@ def print_results(results: list[tuple[Path, list[Path]]], kwords: list[str]) -> 
                     st = f.stat()
                     is_dir = stat.S_ISDIR(st.st_mode)
                     size = "<DIR>" if is_dir else adaptable_file_size(st.st_size)
+                    if not is_dir:
+                        total_file_size += st.st_size
                     metadata = f"{size:>10}  {datetime.fromtimestamp(st.st_mtime):%Y-%m-%d}"
                 except OSError:
                     is_dir = False
@@ -123,7 +170,9 @@ def print_results(results: list[tuple[Path, list[Path]]], kwords: list[str]) -> 
                     name += "/"
                 print(f"    {n:0{digits}d}. {MUTED}{metadata}{RESET}  {osc8_link(name, f)}")
 
-    print(f"\nTotal matches: {total}")
+    print(
+        f"\nScanned {total_scanned}. Matched {total_found}. Took {adaptable_time_notation(total_time)}. Total size {adaptable_file_size(total_file_size)}"
+    )
 
 
 def matches(name: str, kwords: list[str], f_types: Optional[list[str]] = None) -> bool:
@@ -166,7 +215,10 @@ def scan_dir(
     f_types: Optional[list[str]] = None,
     include_dirs: bool = False,
     include_hidden: bool = False,
-) -> Optional[list[Path]]:
+) -> Optional[ScanResult]:
+    """
+    Return the matched paths and the time taken in seconds, or None if nothing matched.
+    """
     root_path = Path(root) if not isinstance(root, Path) else root
 
     found: list[Path] = []
@@ -196,14 +248,13 @@ def scan_dir(
             if matches(name, kwords, f_types):
                 found.append(Path(dirpath, name))
 
-    t_end = time.perf_counter()
-    elapsed = t_end - t_start
-    print(f"Iterated {i} files from '{root_path}'. Took {elapsed:.6f} seconds", file=sys.stderr)
+    elapsed = time.perf_counter() - t_start
+    print(f"'{root_path}': Iterated {i} files taking {adaptable_time_notation(elapsed)}", file=sys.stderr)
 
     if not found:
         return None
 
-    return found
+    return ScanResult(i, found, elapsed)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -240,7 +291,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             [args.include_hidden] * len(roots),
         )
 
-        grouped = [(root, found) for root, found in zip(roots, results) if found]
+        grouped = [(root, result) for root, result in zip(roots, results) if result]
 
     if grouped:
         print_results(grouped, kwords)
