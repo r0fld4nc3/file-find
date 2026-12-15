@@ -9,18 +9,73 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor  # / ProcessPoolExecutor
 from datetime import datetime
+from fnmatch import fnmatchcase
 from itertools import groupby
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
-_IS_WINDOWS: bool = platform.platform().casefold() == "windows"
+_IS_WINDOWS: bool = platform.system().casefold() == "windows"
+
 
 # Colours and links when printing to terminal.
 # Piping to file clean
-USE_COLOUR = sys.stderr.isatty() and "NO_COLOR" not in os.environ
-HL = "\033[1;33m" if USE_COLOUR else ""
-DIM = "\033[2m" if USE_COLOUR else ""
-RESET = "\033[0m" if USE_COLOUR else ""
+USE_COLOUR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+
+
+def _sgr(code: str) -> str:
+    """ANSI style code, or nothing when colour is off."""
+    return f"\033[{code}m" if USE_COLOUR else ""
+
+
+HL = _sgr("1;4;33")  # bold + underline + yellow
+MUTED = _sgr("38;5;248")  # light grey:
+LINK = _sgr("4;94")  # underline + bright blue
+RESET = _sgr("0")
+
+
+def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Recursively search one or more root folders for files whose names contain any of the given keywords."
+    )
+
+    parser.add_argument("roots", nargs="+", type=Path, help="One or more root folders to start scanning from.")
+
+    parser.add_argument(
+        "-k",
+        "--keywords",
+        nargs="+",
+        action="extend",
+        # required=True,
+        help="One or more keywords to match against file names (case-insensitive). Can be repeated.",
+    )
+
+    parser.add_argument(
+        "-f",
+        "--file-types",
+        nargs="+",
+        action="extend",
+        help="One or more file types, with or without the dot. Wildcards allowed (quote them):"
+        " | blend: matches exact name"
+        " | 'blend*': matches anything\n"
+        " | 'blend[0-9]: matches one digit'\n"
+        " | 'blend?': matches one character",
+    )
+
+    parser.add_argument(
+        "-id", "--include-dirs", action="store_true", help="Include folders whose names match a keyword in the results."
+    )
+
+    parser.add_argument(
+        "-ih", "--include-hidden", action="store_true", help="Include hidden files and folders in the search."
+    )
+
+    args = parser.parse_args(argv)
+
+    # One of -k or -f MUST be present
+    if not args.keywords and not args.file_types:
+        parser.error("give at least one of -k/--keywords or -f/--file-types")
+
+    return args
 
 
 def adaptable_file_size(n: float) -> str:
@@ -40,7 +95,8 @@ def osc8_link(text: str, path: Path) -> str:
 def print_results(results: list[tuple[Path, list[Path]]], kwords: list[str]) -> None:
     total = sum(len(found) for _, found in results)
     digits = len(str(total))
-    pattern = re.compile("|".join(re.escape(k) for k in kwords), re.IGNORECASE)
+    # Don't highlight when kwords is None
+    pattern = re.compile("|".join(re.escape(k) for k in kwords), re.IGNORECASE) if kwords else None
     n = 0
 
     for root, found in results:
@@ -48,39 +104,46 @@ def print_results(results: list[tuple[Path, list[Path]]], kwords: list[str]) -> 
         found.sort(key=lambda p: (p.parent, p.name.casefold()))
 
         for folder, files in groupby(found, key=lambda p: p.parent):
-            print(f"  {DIM}{osc8_link(f'{folder.relative_to(root)}/', folder)}{RESET}")
+            print(f"  * {LINK}{osc8_link(f'{folder.relative_to(root)}/', folder)}{RESET}")
             for f in files:
                 n += 1
                 try:
                     st = f.stat()
-                    metadata = f"{adaptable_file_size(st.st_size):>10}  {datetime.fromtimestamp(st.st_mtime):%Y-%m-%d}"
+                    is_dir = stat.S_ISDIR(st.st_mode)
+                    size = "<DIR>" if is_dir else adaptable_file_size(st.st_size)
+                    metadata = f"{size:>10}  {datetime.fromtimestamp(st.st_mtime):%Y-%m-%d}"
                 except OSError:
+                    is_dir = False
                     metadata = " " * 22
 
-                # Subsitute pattern with highlighted colour
-                name = pattern.sub(lambda m: f"{HL}{m.group(0)}{RESET}", f.name)
-                print(f"    ({n:0{digits}d}) {DIM}{metadata}{RESET}  {osc8_link(name, f)}")
+                # Substitute pattern with highlighted colour
+                # Don't highlight when kwords is None
+                name = pattern.sub(lambda m: f"{HL}{m.group(0)}{RESET}", f.name) if pattern else f.name
+                if is_dir:
+                    name += "/"
+                print(f"    {n:0{digits}d}. {MUTED}{metadata}{RESET}  {osc8_link(name, f)}")
 
     print(f"\nTotal matches: {total}")
 
 
-def match_name_to_keywords(file: str, kwords: list[str], f_types: Optional[list[str]] = None) -> Optional[str]:
+def matches(name: str, kwords: list[str], f_types: Optional[list[str]] = None) -> bool:
     """
-    Returns the first-matched kword otherwise None if no matches.
-    When f_types is provided, the file's extension must also match one of them.
+    True when the name contains any keyword (skipped if not keywords provided) and,
+    when f_types is given, the extension must match one of them.
     """
-    name = file.casefold()
-    found_kword = next((k for k in kwords if k.casefold() in name), None)
+    casefolded = name.casefold()
 
-    if not found_kword or not f_types:
-        return found_kword
+    # Check each kword in kwords for a match to the casefolded name.
+    # Return false when no match is found.
+    if kwords and not any(k.casefold() in casefolded for k in kwords):
+        return False
 
-    suffix = Path(file).suffix.lstrip(".").casefold()  # Strip '.' from suffix
-    wanted = {f.lstrip(".").casefold() for f in f_types}  # Also strip '.' for user-provided
-    if suffix in wanted:
-        return found_kword
+    # A match is found. Check for file types.
+    if f_types:
+        suffix = os.path.splitext(name)[1].lstrip(".").casefold()
+        return any(fnmatchcase(suffix, f) for f in f_types)
 
-    return None
+    return True
 
 
 def is_hidden(dirpath: str, name: str) -> bool:
@@ -98,7 +161,11 @@ def is_hidden(dirpath: str, name: str) -> bool:
 
 
 def scan_dir(
-    root: str | Path, kwords: list[str], f_types: Optional[list[str]] = None, include_hidden: bool = False
+    root: Union[str, Path],
+    kwords: list[str],
+    f_types: Optional[list[str]] = None,
+    include_dirs: bool = False,
+    include_hidden: bool = False,
 ) -> Optional[list[Path]]:
     root_path = Path(root) if not isinstance(root, Path) else root
 
@@ -111,48 +178,32 @@ def scan_dir(
             # Exclude hidden folders
             dirnames[:] = [d for d in dirnames if not is_hidden(dirpath, d)]
 
+        # Only include dir matching if kwords are also provided
+        # otherwise, would match **ALL** folders...
+        if include_dirs and kwords:
+            for name in dirnames:
+                i += 1
+                # File types don't apply, match keywords only
+                if matches(name, kwords):
+                    found.append(Path(dirpath, name))
+
         for name in filenames:
             i += 1
             # Exclude hidden files
             if not include_hidden and is_hidden(dirpath, name):
                 continue
 
-            if match_name_to_keywords(name, kwords, f_types):
+            if matches(name, kwords, f_types):
                 found.append(Path(dirpath, name))
 
     t_end = time.perf_counter()
     elapsed = t_end - t_start
-    print(f"Iterated {i} files from '{root_path}'. Took {elapsed:.6f} seconds")
+    print(f"Iterated {i} files from '{root_path}'. Took {elapsed:.6f} seconds", file=sys.stderr)
 
     if not found:
         return None
 
     return found
-
-
-def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Recursively search one or more root folders for files whose names contain any of the given keywords."
-    )
-
-    parser.add_argument("roots", nargs="+", type=Path, help="One or more root folders to start scanning from.")
-
-    parser.add_argument(
-        "-k",
-        "--keywords",
-        nargs="+",
-        action="extend",
-        required=True,
-        help="One or more keywords to match against file names (case-insensitive). Can be repeated.",
-    )
-
-    parser.add_argument(
-        "-f", "--file-types", nargs="+", action="extend", help="One or more file types without the dot '.'."
-    )
-
-    parser.add_argument("-ih", "--include-hidden", action="store_true", help="Inlcude searching in hidden folders.")
-
-    return parser.parse_args(argv)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -164,7 +215,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if root_path.is_dir():
             roots.append(root_path)
         elif root_path.is_file():
-            print(f"[WARN] '{root_path}' is a file, scanning its parent folder.")
+            print(f"[WARN] '{root_path}' is a file, scanning its parent folder.", file=sys.stderr)
             roots.append(root_path.parent)
         else:
             print(f"[WARN] '{root_path}' does not exist. Skipping.", file=sys.stderr)
@@ -172,20 +223,27 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not roots:
         return 1
 
-    total_found: list[str] = []
+    # args.keywords is None when -k isn't provided. Process it once here
+    kwords: list[str] = args.keywords or []
+    # f_types can also be processed once without building a pattern
+    # on every iteration or search.
+    # We don't need to process this every time in the `wanted` match
+    f_types: Optional[list[str]] = [f.lstrip(".").casefold() for f in args.file_types] if args.file_types else None
+
     with ThreadPoolExecutor(max_workers=len(roots)) as pool:
         results = pool.map(
             scan_dir,
             roots,
-            [args.keywords] * len(roots),
-            [args.file_types] * len(roots),
+            [kwords] * len(roots),
+            [f_types] * len(roots),
+            [args.include_dirs] * len(roots),
             [args.include_hidden] * len(roots),
         )
 
         grouped = [(root, found) for root, found in zip(roots, results) if found]
 
     if grouped:
-        print_results(grouped, args.keywords)
+        print_results(grouped, kwords)
         return 0
 
     return 1

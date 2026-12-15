@@ -1,6 +1,6 @@
 # ff: find files by keyword
 
-A small CLI that recursively searches one or more folders for files whose names contain any of the given keywords. Search can optionally be limited to certain file types.
+A small CLI that recursively searches one or more folders for files whose names contain any of the given keywords. Search can optionally be limited to certain file types, or done by file type alone to list every file of that type.
 
 ## Requirements
 
@@ -10,14 +10,17 @@ A small CLI that recursively searches one or more folders for files whose names 
 ## Usage
 
 ```
-ff ROOT [ROOT ...] -k KEYWORD [KEYWORD ...] [-f TYPE [TYPE ...]] [-ih]
+ff ROOT [ROOT ...] [-k KEYWORD [KEYWORD ...]] [-f TYPE [TYPE ...]] [-id] [-ih]
 ```
+
+At least one of `-k` or `-f` is required.
 
 | Argument | Description |
 | --- | --- |
 | `ROOT` | One or more folders to start scanning from. If a path points to a file, its parent folder is picked and scanned. Paths that don't exist are skipped. |
-| `-k`, `--keywords` | **Required.** One or more keywords to look for in file names. Matching is case-insensitive, and a file matches if its name contains *any* of the keywords. Repeatable flag. |
-| `-f`, `--file-types` | One or more file extensions to restrict results to, with or without the dot (`blend` or `.blend`). Repeatable flag. |
+| `-k`, `--keywords` | One or more keywords to look for in file names. Matching is case-insensitive, and a file matches if its name contains *any* of the keywords. Optional if `-f` is given. Repeatable flag. |
+| `-f`, `--file-types` | One or more file extensions to restrict results to, with or without the dot (`blend` or `.blend`). Used without `-k`, it lists every file of those types. Supports wildcards: `*` matches anything, `?` matches one character and `[0-9]` matches one digit, so `'blend*'` matches `.blend`, `.blend1`, `.blend2` and so on. Quote patterns with wildcards so the shell doesn't expand them first. Repeatable flag. |
+| `-id`, `--include-dirs` | Also return folders whose names contain a keyword. Folders match on keywords only, and `-f` doesn't apply to them. Files inside a matched folder are still searched as usual. Has no effect without `-k`. |
 | `-ih`, `--include-hidden` | Also search hidden files and folders (names starting with `.`, plus files with the hidden attribute on Windows). Hidden are skipped by default. |
 | `-h`, `--help` | Show the help text. |
 
@@ -32,7 +35,30 @@ ff ~/Downloads /mnt/share -k alias custom
 Find only `.blend` files with "that_project" in the name:
 
 ```bash
-ff /mnt/InternalHomie -k that_project -f blend
+ff /mnt/disk2 -k that_project -f blend
+```
+
+List every `.blend` file, whatever its name:
+
+```bash
+ff /mnt/disk2 -f blend
+```
+
+Include Blender's numbered backups (`.blend1`, `.blend2`, ...):
+
+```bash
+ff /mnt/disk2 -f 'blend*'
+```
+
+
+```bash
+ff /mnt/disk2 -f 'blend[0-9]*'
+```
+
+Find Substance Painter autosave files:
+
+```bash
+ff ~/Documents -f 'spp*' -k auto save autosave
 ```
 
 Repeat flags instead of listing values together:
@@ -41,13 +67,20 @@ Repeat flags instead of listing values together:
 ff ~/Projects -k project -k clone -f blend -f fbx
 ```
 
+Also list folders with "street" in the name, not just files:
+ 
+```bash
+ff ~/Projects -k street -id
+```
+
+
 Include hidden folders such as `.config`:
 
 ```bash
 ff ~ -k aliases -ih
 ```
 
-This makes it usable in scripts, for example `ff ~/Downloads -k invoice && echo "found some"`.
+`ff` exits with code `0` when it finds at least one match and `1` when nothing is found, so it can be used in scripts, for example `ff ~/Downloads -k invoice && echo "found some"`.
 
 ## Installing on Linux
 
@@ -66,9 +99,9 @@ alias ff='python3 /path/to/find_file.py'
 **fish**:
 
 ```fish
-alias --save ff 'uv run /path/to/ff.py'
+alias --save ff 'uv run /path/to/find_file.py'
 # or without uv:
-alias --save ff 'python3 /path/to/ff.py'
+alias --save ff 'python3 /path/to/find_file.py'
 ```
 
 ### Option 2: put it on your PATH
@@ -78,7 +111,7 @@ alias --save ff 'python3 /path/to/ff.py'
    ```bash
    chmod +x /path/to/find_file.py
    mkdir -p ~/.local/bin
-   ln -s /path/to/find_file.py ~/.local/bin/find_file
+   ln -s /path/to/find_file.py ~/.local/bin/ff
    ```
 
 2. Check that `~/.local/bin` is on your `PATH` (it is on most distros):
@@ -93,4 +126,4 @@ alias --save ff 'python3 /path/to/ff.py'
 
 - Alias: remove the line from your shell config. 
 - In fish, run `functions --erase ff` and delete `~/.config/fish/functions/ff.fish`.
-- PATH: `rm ~/.local/bin/find_file`
+- PATH: `rm ~/.local/bin/ff`
