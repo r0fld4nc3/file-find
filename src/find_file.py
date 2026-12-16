@@ -396,7 +396,7 @@ def show(text: str) -> None:
         return
 
     # Uncaught pager call
-    if not sys.stdout.isatty():
+    if not sys.stdin.isatty():
         sys.stdout.write(text)
         return
 
