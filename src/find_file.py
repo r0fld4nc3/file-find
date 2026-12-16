@@ -462,7 +462,7 @@ def print_results(results: list[RootResult], matcher: Matcher) -> None:
             if i:  # i = 0 == False so it skips
                 print()  # Newline for visual spacing
 
-            print(f"  * {LINK}{osc8_link(f'{folder.relative_to(root)}/', folder)}{RESET}")
+            print(f"* {LINK}{osc8_link(f'{folder.relative_to(root)}/', folder)}{RESET}")
             for f in files:
                 n += 1
                 try:
@@ -483,7 +483,7 @@ def print_results(results: list[RootResult], matcher: Matcher) -> None:
                 )
                 if is_dir:
                     name += "/"
-                print(f"        {n:0{digits}d}. {MUTED}{metadata}{RESET}  {osc8_link(name, f)}")
+                print(f"    {n:0{digits}d}. {MUTED}{metadata}{RESET}  {osc8_link(name, f)}")
 
     # Total size text visible or not depending if not size is registered, likely meaning only folders themselves were matched.
     total_size_text = f"Total size {adaptable_file_size(total_file_size)}" if total_file_size else ""
