@@ -130,17 +130,19 @@ Results are then grouped by root, then by folder relative to that root:
 
 ```
 '/mnt/disk2':  3 matches in 412 ms
-  * Projects/Characters/Stormtrooper/
-    1.    61.2 MB  02-08-2023  Stormtrooper.blend
-    2.    58.9 MB  28-07-2023  Stormtrooper.blend1
-  * Projects/Characters/
+* Projects/Characters/Stormtrooper/
+    1.  61.20 MiB  02-08-2023  Stormtrooper.blend
+    2.  58.90 MiB  28-07-2023  Stormtrooper.blend1
+
+* Projects/Characters/
     3.      <DIR>  19-12-2025  Stormtrooper_Rigged/
 
-Scanned 268,886. Matched 3. Took 412 ms. Total size 120.1 MB
+Scanned 268,886. Matched 3 (<0.1%). Took 412 ms. Total size 120.10 MiB
 ```
 
 - Roots without matches are left out of the results, but still count towards the totals.
-- The last line sums up all roots: entries scanned, matches, the total time of the whole scan and the combined size of the matched files. Folders don't count towards the size.
+- The last line sums up all roots: entries scanned, matches (with their share of everything scanned), the total time of the whole scan and the combined size of the matched files. Folders don't count towards the size, and the size is left out when only folders matched.
+- Sizes are in binary units: 1 KiB = 1024 bytes, 1 MiB = 1024 KiB, and so on, like Windows Explorer and `ls -lh`. File managers that use decimal units (1 GB = 1000 MB), such as macOS Finder and GNOME Files, show slightly larger numbers for the same file: 9.97 GiB is 10.7 GB.
 - Progress lines and warnings go to stderr, so only the results reach stdout when you pipe or redirect. When stderr isn't a terminal, each root gets one plain summary line instead of a live display.
 - In a terminal, matched keywords are highlighted, and folders and file names are clickable links in terminals that support them (Konsole, kitty, WezTerm, GNOME Terminal, Windows Terminal). Colour and links are turned off when the output is piped or redirected, or when the `NO_COLOR` environment variable is set.
 

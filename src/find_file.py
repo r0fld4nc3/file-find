@@ -25,6 +25,9 @@ from typing import NamedTuple, Optional, Union
 
 _IS_WINDOWS: bool = platform.system().casefold() == "windows"
 
+# Readable size in binary units (1 KiB = 1024 bytes)
+_SIZE_UNITS: tuple[str, ...] = ("B", "KiB", "MiB", "GiB", "TiB")
+
 _THRESHOLD_RESULTS_FOR_PAGER: int = 500
 _THRESHOLD_RESULTS_FOR_PAGER_MIN: int = 10
 
@@ -318,9 +321,9 @@ Keep roots before -k/-f, or use -- to separate them:
 
 
 def adaptable_file_size(n: float) -> str:
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if n < 1024 or unit == "TB":
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+    for unit in _SIZE_UNITS:
+        if n < 1024 or unit == _SIZE_UNITS[-1]:
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.2f} {unit}"
         n /= 1024
 
 
@@ -511,10 +514,10 @@ def print_results(results: list[RootResult], matcher: Matcher) -> None:
                     size = "<DIR>" if is_dir else adaptable_file_size(st.st_size)
                     if not is_dir:
                         total_file_size += st.st_size
-                    metadata = f"{size:>10}  {datetime.fromtimestamp(st.st_mtime):%d-%m-%Y}"
+                    metadata = f"{size:>11}  {datetime.fromtimestamp(st.st_mtime):%d-%m-%Y}"
                 except OSError:
                     is_dir = False
-                    metadata = " " * 22
+                    metadata = " " * 23
 
                 # Substitute pattern with highlighted colour
                 name = matcher.highlighted(f.name, is_dir)
