@@ -37,18 +37,20 @@ LINK = _sgr("4;94")  # underline + bright blue
 RESET = _sgr("0")
 
 
-class ScanResult(NamedTuple):
-    scanned: int
+class RootResult(NamedTuple):
+    """Final result for one root, which is everything its tasks found, added up."""
+
+    scanned: int  # entries checked, across all tasks for this root
     found: list[Path]
-    elapsed: float  # seconds
+    elapsed: float  # seconds from the start of the scan until this root finished
 
 
-class FolderScan(NamedTuple):
-    """What one worker task returns."""
+class TaskResult(NamedTuple):
+    """What one worker task returns after scanning its batch of folders."""
 
+    scanned: int  # entries checked in this batch
+    found: list[Path]
     subdirs: list[str]  # Folders left, to queue as next tasks
-    found: list[Path]
-    scanned: int
 
 
 class Matcher:
@@ -290,7 +292,7 @@ def percent_of(total: Union[float, int], part: Union[float, int], decimals: int 
     return f"{share:.{decimals}%}"
 
 
-def print_results(results: list[tuple[Path, ScanResult]], matcher: Matcher) -> None:
+def print_results(results: list[tuple[Path, RootResult]], matcher: Matcher) -> None:
     # results is a [(root_path_1, ScanResult), (root_path_2, ScanResult)]
 
     total_scanned = sum(result.scanned for _, result in results)
@@ -361,7 +363,7 @@ def scan_folders(
     only_dirs: bool = False,
     include_hidden: bool = False,
     budget: int = 64,
-) -> FolderScan:
+) -> TaskResult:
     """
     Scan `path` and the folders below it, up to `budget` folders, and return what's left over so the caller can queue it as new tasks.
     """
@@ -410,7 +412,7 @@ def scan_folders(
             if matcher.matches(entry.name):
                 found.append(Path(entry.path))
 
-    return FolderScan(stack, found, scanned)
+    return TaskResult(stack, found, scanned)
 
 
 def scan_roots(
@@ -421,7 +423,7 @@ def scan_roots(
     include_hidden: bool,
     jobs: int,
     progress: Progress,
-) -> list[ScanResult]:
+) -> list[RootResult]:
     """
     Scan all roots with one shared pool of worker processes. Each task scans a batch of folders
     and hands back the folders it didn't get to, which are queued as new tasks.
@@ -475,7 +477,7 @@ def scan_roots(
         # On Ctrl+C or an error, discard queued folders instead of scanning them all first
         pool.shutdown(cancel_futures=True)
 
-    return [ScanResult(scanned[i], found[i], elapsed[i]) for i in range(len(roots))]
+    return [RootResult(scanned[i], found[i], elapsed[i]) for i in range(len(roots))]
 
 
 def main(argv: Optional[list[str]] = None) -> int:
