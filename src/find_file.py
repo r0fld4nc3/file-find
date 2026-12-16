@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 
 import argparse
+import io
 import os
 import platform
 import queue
 import re
+import shlex
 import shutil
 import signal
 import stat
+import subprocess
 import sys
 import threading
 import time
 from concurrent.futures import Future, ProcessPoolExecutor
+from contextlib import redirect_stdout
 from datetime import datetime
 from fnmatch import translate
 from functools import partial
@@ -40,6 +44,7 @@ RESET = _sgr("0")
 class RootResult(NamedTuple):
     """Final result for one root, which is everything its tasks found, added up."""
 
+    root: Path
     scanned: int  # entries checked, across all tasks for this root
     found: list[Path]
     elapsed: float  # seconds from the start of the scan until this root finished
@@ -275,6 +280,52 @@ def adaptable_time_notation(seconds: float) -> str:
     return " ".join(parts)
 
 
+def basic_ass_navigation(text: list[str]): ...
+
+
+def get_pager() -> Optional[list[str]]:
+    """
+    $PAGER if set, else `less` on PATH, else `less` bundled with git for Windows.
+    """
+    cmd = shlex.split(os.environ.get("PAGER", "less"), posix=not _IS_WINDOWS)
+    if cmd and shutil.which(cmd[0]):
+        return cmd
+
+    if _IS_WINDOWS:
+        # Git for Windows ships less.exe but not added to PATH
+        git = shutil.which("git")
+        if git:
+            less = Path(git).resolve().parent.parent / "usr" / "bin" / "less.exe"
+            if less.is_file():
+                return [str(less)]
+
+    return None
+
+
+def show(text: str) -> None:
+    """
+    Print text, or open it in a pager when stdout is a terminal for searchable and scrollable long results.
+    """
+    pager = get_pager() if sys.stdout.isatty() else None
+    if not pager:
+        sys.stdout.write(text)
+        basic_ass_navigation()
+        return
+
+    # -R keeps colours
+    # -F exits at once if it fits on screen
+    # -X leaves text after quitting
+    # -i for case-insensitive searches.
+    env = {**os.environ, "LESS": os.environ.get("LESS", "-RFXi"), "LESSCHARSET": "utf-8"}
+
+    # CTRL + C to stop a search, prevent it from terminating script
+    old_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        subprocess.run(pager, input=text, encoding="utf-8", errors="replace", env=env)
+    finally:
+        signal.signal(signal.SIGINT, old_handler)
+
+
 def osc8_link(text: str, path: Path) -> str:
     """Wrap text in OSC 8 hyperlink so it's clickable in supported terminals."""
     if not USE_COLOUR:
@@ -292,18 +343,16 @@ def percent_of(total: Union[float, int], part: Union[float, int], decimals: int 
     return f"{share:.{decimals}%}"
 
 
-def print_results(results: list[tuple[Path, RootResult]], matcher: Matcher) -> None:
-    # results is a [(root_path_1, ScanResult), (root_path_2, ScanResult)]
-
-    total_scanned = sum(result.scanned for _, result in results)
-    total_found = sum(len(result.found) for _, result in results)
-    total_time = max(result.elapsed for _, result in results)
+def print_results(results: list[RootResult], matcher: Matcher) -> None:
+    total_scanned = sum(result.scanned for result in results)
+    total_found = sum(len(result.found) for result in results)
+    total_time = max(result.elapsed for result in results)
     digits = len(str(total_found))
     n = 0
     total_file_size: float = 0
 
-    for root, result in results:
-        found = result.found
+    for result in results:
+        root, found = result.root, result.found
         if not found:
             continue
 
@@ -477,7 +526,9 @@ def scan_roots(
         # On Ctrl+C or an error, discard queued folders instead of scanning them all first
         pool.shutdown(cancel_futures=True)
 
-    return [RootResult(scanned[i], found[i], elapsed[i]) for i in range(len(roots))]
+    return [
+        RootResult(root=roots[i], scanned=scanned[i], found=found[i], elapsed=elapsed[i]) for i in range(len(roots))
+    ]
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -505,7 +556,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
 
     if any(result.found for result in results):
-        print_results(list(zip(roots, results)), matcher)
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            # Redirect print_results into `buffer` (doesn't print)
+            print_results(results, matcher)
+
+        # Take buffer values and print here
+        show(buffer.getvalue())
         return 0
 
     return 1
