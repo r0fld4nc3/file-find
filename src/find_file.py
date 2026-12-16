@@ -25,7 +25,8 @@ from typing import NamedTuple, Optional, Union
 
 _IS_WINDOWS: bool = platform.system().casefold() == "windows"
 
-_THRESHOLD_RESULTS_FOR_PAGER: int = 200
+_THRESHOLD_RESULTS_FOR_PAGER: int = 500
+_THRESHOLD_RESULTS_FOR_PAGER_MIN: int = 10
 
 # Colours and links when printing to terminal.
 # Piping to file clean
@@ -170,6 +171,8 @@ class Progress:
 
 
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+    global _THRESHOLD_RESULTS_FOR_PAGER, _THRESHOLD_RESULTS_FOR_PAGER_MIN
+
     parser = argparse.ArgumentParser(
         prog="ff",
         description="Recursively search one or more folders for files by name keywords, file types, or both.",
@@ -232,6 +235,14 @@ Keep roots before -k/-f, or use -- to separate them:
         "Lower for a hard drive, raise for network shares.",
     )
 
+    parser.add_argument(
+        "-plt",
+        "--page-line-threshold",
+        type=int,
+        default=_THRESHOLD_RESULTS_FOR_PAGER,
+        help="Number of output lines in the Terminal until interactive pager is called.",
+    )
+
     if not (argv if argv is not None else sys.argv[1:]):
         parser.print_help()
         parser.exit()
@@ -253,6 +264,14 @@ Keep roots before -k/-f, or use -- to separate them:
     if args.jobs < 1:
         print(f"[WARN] Invalid jobs amount, defaulting to {parser.get_default('jobs')}", file=sys.stderr)
         args.jobs = parser.get_default("jobs")  # Set to default
+
+    # Update internal Pager Threshold Line Value
+    args.page_line_threshold = (
+        _THRESHOLD_RESULTS_FOR_PAGER_MIN
+        if args.page_line_threshold < _THRESHOLD_RESULTS_FOR_PAGER_MIN
+        else args.page_line_threshold
+    )  # Arbitrary limit
+    _THRESHOLD_RESULTS_FOR_PAGER = args.page_line_threshold
 
     return args
 
@@ -371,7 +390,8 @@ def show(text: str) -> None:
     """
     lines = text.rstrip("\n").splitlines()
     lines_len: int = len(lines)
-    switch_to_pager: bool = lines_len > _THRESHOLD_RESULTS_FOR_PAGER and lines_len >= shutil.get_terminal_size().lines
+    switch_to_pager: bool = lines_len > _THRESHOLD_RESULTS_FOR_PAGER
+    # and lines_len >= shutil.get_terminal_size().lines
 
     # Standard write without needing to call for a pager
     if not sys.stdout.isatty() or not switch_to_pager:
@@ -381,10 +401,10 @@ def show(text: str) -> None:
     pager = get_pager()
     if pager:
         # -R keeps colours
-        # -F exits at once if it fits on screen
+        # -F exits at once if it fits on screen. Unset as the result is decided before we get here
         # -X leaves text after quitting
         # -i for case-insensitive searches.
-        env = {**os.environ, "LESS": os.environ.get("LESS", "-RFXi"), "LESSCHARSET": "utf-8"}
+        env = {**os.environ, "LESS": os.environ.get("LESS", "-RXi"), "LESSCHARSET": "utf-8"}
 
         # CTRL + C to stop a search, prevent it from terminating script
         old_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
