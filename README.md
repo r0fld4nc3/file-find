@@ -10,7 +10,7 @@ A small CLI that recursively searches one or more folders for files whose names 
 ## Usage
 
 ```
-ff ROOT [ROOT ...] [-k KEYWORD [KEYWORD ...]] [-f TYPE [TYPE ...]] [-id] [-od] [-ih] [-j JOBS] [-plt LINES]
+ff ROOT [ROOT ...] [-k KEYWORD [KEYWORD ...]] [-f TYPE [TYPE ...]] [-id] [-od] [-ih] [-j JOBS] [-pt MATCHES]
 ```
 
 At least one of `-k` or `-f` is required. Running `ff` with no arguments shows the full help, including examples.
@@ -24,7 +24,7 @@ At least one of `-k` or `-f` is required. Running `ff` with no arguments shows t
 | `-od`, `--only-dirs` | Only return folders whose names contain a keyword, and no files. Implies `-id`. Requires `-k`, since folders match on keywords only. Subfolders of a matched folder are still searched. |
 | `-ih`, `--include-hidden` | Also search hidden files and folders (names starting with `.`, plus files with the hidden attribute on Windows). Hidden are skipped by default. |
 | `-j`, `--jobs` | Number of worker processes scanning at the same time (default: 16). Values below 1 fall back to the default. |
-| `-plt`, `--page-line-threshold` | Output longer than this many lines opens in a pager instead of being printed (default: 500). |
+| `-pt`, `--pager-threshold` | When there are more matches than this, the results open in a pager instead of being printed (default: 500). |
 | `-h`, `--help` | Show the help text. |
 
 ### Examples
@@ -96,10 +96,10 @@ Scan a spinning hard drive with fewer workers:
 ff /mnt/hdd -f blend -j 4
 ```
 
-Open the results in a pager as soon as they're longer than 50 lines:
+Open the results in a pager as soon as there are more than 50 matches:
 
 ```bash
-ff /mnt/disk2 -f blend -plt 50
+ff /mnt/disk2 -f blend -pt 50
 ```
 
 `ff` exits with code `0` when it finds at least one match and `1` when nothing is found, so it can be used in scripts, for example `ff ~/Downloads -k invoice && echo "found some"`. Stopping a scan with Ctrl+C exits with code `130`.

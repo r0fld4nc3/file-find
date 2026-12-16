@@ -236,11 +236,11 @@ Keep roots before -k/-f, or use -- to separate them:
     )
 
     parser.add_argument(
-        "-plt",
-        "--page-line-threshold",
+        "-pt",
+        "--pager-threshold",
         type=int,
         default=_THRESHOLD_RESULTS_FOR_PAGER,
-        help="Number of output lines in the Terminal until interactive pager is called.",
+        help=f"Open results in a pager when there are more matches than this (default: {_THRESHOLD_RESULTS_FOR_PAGER})",
     )
 
     if not (argv if argv is not None else sys.argv[1:]):
@@ -266,12 +266,13 @@ Keep roots before -k/-f, or use -- to separate them:
         args.jobs = parser.get_default("jobs")  # Set to default
 
     # Update internal Pager Threshold Line Value
-    args.page_line_threshold = (
-        _THRESHOLD_RESULTS_FOR_PAGER_MIN
-        if args.page_line_threshold < _THRESHOLD_RESULTS_FOR_PAGER_MIN
-        else args.page_line_threshold
-    )  # Arbitrary limit
-    _THRESHOLD_RESULTS_FOR_PAGER = args.page_line_threshold
+    if args.pager_threshold < _THRESHOLD_RESULTS_FOR_PAGER_MIN:
+        print(
+            f"[WARN] Chosen -pt is below minimum of {_THRESHOLD_RESULTS_FOR_PAGER_MIN}, defaulting to {_THRESHOLD_RESULTS_FOR_PAGER_MIN}",
+            file=sys.stderr,
+        )
+        args.pager_threshold = _THRESHOLD_RESULTS_FOR_PAGER_MIN
+    _THRESHOLD_RESULTS_FOR_PAGER = args.pager_threshold
 
     return args
 
@@ -384,14 +385,13 @@ def get_pager() -> Optional[list[str]]:
     return None
 
 
-def show(text: str) -> None:
+def show(text: str, matches: Optional[int] = None) -> None:
     """
     Print text, or page through it when stdout is a terminal: a real pager (less) if available, otherwise the built-in basic-ass one.
     """
     lines = text.rstrip("\n").splitlines()
-    lines_len: int = len(lines)
-    switch_to_pager: bool = lines_len > _THRESHOLD_RESULTS_FOR_PAGER
-    # and lines_len >= shutil.get_terminal_size().lines
+    count: int = len(lines) if matches is None else matches
+    switch_to_pager: bool = count > _THRESHOLD_RESULTS_FOR_PAGER
 
     # Standard write without needing to call for a pager
     if not sys.stdout.isatty() or not switch_to_pager:
@@ -661,7 +661,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             print_results(results, matcher)
 
         # Take buffer values and print here
-        show(buffer.getvalue())
+        total_found = sum(len(result.found) for result in results)
+        show(buffer.getvalue(), matches=total_found)
         return 0
 
     return 1
