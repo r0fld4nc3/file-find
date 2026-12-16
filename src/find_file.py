@@ -115,8 +115,8 @@ class Progress:
         count = f"{self.counts[idx]:,}"
         elapsed = self.elapsed[idx]
         if elapsed is None:
-            return f"'{self.roots[idx]}': {count} files scanned..."
-        return f"'{self.roots[idx]}': {count} files scanned in {adaptable_time_notation(elapsed)}"
+            return f"'{self.roots[idx]}': {count} entries scanned..."
+        return f"'{self.roots[idx]}': {count} entries scanned in {adaptable_time_notation(elapsed)}"
 
     def _draw(self) -> None:
         lines = [self._line(i) for i in range(len(self.roots))]
@@ -187,6 +187,13 @@ ff -k trooper -- /mnt/a /mnt/b""",
     )
 
     parser.add_argument(
+        "-od",
+        "--only-dirs",
+        action="store_true",
+        help="Only show folders whose names match a keyword, no files. Implies -id.",
+    )
+
+    parser.add_argument(
         "-ih", "--include-hidden", action="store_true", help="Include hidden files and folders in the search."
     )
 
@@ -208,6 +215,13 @@ ff -k trooper -- /mnt/a /mnt/b""",
     # One of -k or -f MUST be present
     if not args.keywords and not args.file_types:
         parser.error("give at least one of -k/--keywords or -f/--file-types")
+
+    # If force --include-dirs if --only-dirs is True
+    if args.only_dirs:
+        args.include_dirs = True
+
+    if args.only_dirs and not args.keywords:
+        parser.error("-od/--only-dirs needs -k/--keywords (folders match on keywords only)")
 
     # Process incorrect jobs
     if args.jobs < 1:
@@ -269,7 +283,11 @@ def osc8_link(text: str, path: Path) -> str:
 def percent_of(total: Union[float, int], part: Union[float, int], decimals: int = 1) -> str:
     if not total:
         return "0%"
-    return f"{part / total:.{decimals}%}"
+    share = part / total
+    smallest = 10 ** -(decimals + 2)  # 0.001 for 1 decimal == 0.1%
+    if 0 < share < smallest:
+        return f"<{smallest:.{decimals}%}"
+    return f"{share:.{decimals}%}"
 
 
 def print_results(results: list[tuple[Path, ScanResult]], matcher: Matcher) -> None:
@@ -314,8 +332,11 @@ def print_results(results: list[tuple[Path, ScanResult]], matcher: Matcher) -> N
                     name += "/"
                 print(f"    {n:0{digits}d}. {MUTED}{metadata}{RESET}  {osc8_link(name, f)}")
 
+    # Total size text visible or not depending if not size is registed, liklely meaning only folders themselves were matched.
+    total_size_text = f"Total size {adaptable_file_size(total_file_size)}" if total_file_size else ""
+
     print(
-        f"\nScanned {total_scanned:,}. Matched {total_found:,} ({percent_of(total_scanned, total_found)}). Took {adaptable_time_notation(total_time)}. Total size {adaptable_file_size(total_file_size)}"
+        f"\nScanned {total_scanned:,}. Matched {total_found:,} ({percent_of(total_scanned, total_found)}). Took {adaptable_time_notation(total_time)}. {total_size_text}"
     )
 
 
@@ -334,7 +355,12 @@ def is_hidden(entry: os.DirEntry) -> bool:
 
 
 def scan_folders(
-    path: str, matcher: Matcher, include_dirs: bool = False, include_hidden: bool = False, budget: int = 64
+    path: str,
+    matcher: Matcher,
+    include_dirs: bool = False,
+    only_dirs: bool = False,
+    include_hidden: bool = False,
+    budget: int = 64,
 ) -> FolderScan:
     """
     Scan `path` and the folders below it, up to `budget` folders, and return what's left over so the caller can queue it as new tasks.
@@ -376,6 +402,10 @@ def scan_folders(
 
                 continue
 
+            if only_dirs:
+                # Skip file scanning when --only-dirs option is toggled on.
+                continue
+
             scanned += 1
             if matcher.matches(entry.name):
                 found.append(Path(entry.path))
@@ -387,6 +417,7 @@ def scan_roots(
     roots: list[Path],
     matcher: Matcher,
     include_dirs: bool,
+    only_dirs: bool,
     include_hidden: bool,
     jobs: int,
     progress: Progress,
@@ -400,7 +431,9 @@ def scan_roots(
 
     Only this (main) thread collects results and updates progress, so no locks are needed.
     """
-    scan = partial(scan_folders, matcher=matcher, include_dirs=include_dirs, include_hidden=include_hidden)
+    scan = partial(
+        scan_folders, matcher=matcher, include_dirs=include_dirs, only_dirs=only_dirs, include_hidden=include_hidden
+    )
 
     found: list[list[Path]] = [[] for _ in roots]
     scanned: list[int] = [0] * len(roots)
@@ -465,7 +498,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     matcher = Matcher(args.keywords, args.file_types)
 
     with Progress(roots) as progress:
-        results = scan_roots(roots, matcher, args.include_dirs, args.include_hidden, args.jobs, progress)
+        results = scan_roots(
+            roots, matcher, args.include_dirs, args.only_dirs, args.include_hidden, args.jobs, progress
+        )
 
     if any(result.found for result in results):
         print_results(list(zip(roots, results)), matcher)

@@ -10,7 +10,7 @@ A small CLI that recursively searches one or more folders for files whose names 
 ## Usage
 
 ```
-ff ROOT [ROOT ...] [-k KEYWORD [KEYWORD ...]] [-f TYPE [TYPE ...]] [-id] [-ih] [-j JOBS]
+ff ROOT [ROOT ...] [-k KEYWORD [KEYWORD ...]] [-f TYPE [TYPE ...]] [-id] [-od] [-ih] [-j JOBS]
 ```
 
 At least one of `-k` or `-f` is required. Running `ff` with no arguments shows the full help, including examples.
@@ -21,6 +21,7 @@ At least one of `-k` or `-f` is required. Running `ff` with no arguments shows t
 | `-k`, `--keywords` | One or more keywords to look for in file names. Matching is case-insensitive, and a file matches if its name contains *any* of the keywords. Optional if `-f` is given. Repeatable flag. |
 | `-f`, `--file-types` | One or more file extensions to restrict results to, with or without the dot (`blend` or `.blend`). Used without `-k`, it lists every file of those types. Supports wildcards: `*` matches anything, `?` matches one character and `[0-9]` matches one digit, so `'blend*'` matches `.blend`, `.blend1`, `.blend2` and so on. Quote patterns with wildcards so the shell doesn't expand them first. Repeatable flag. |
 | `-id`, `--include-dirs` | Also return folders whose names contain a keyword. Folders match on keywords only, and `-f` doesn't apply to them. Files inside a matched folder are still searched as usual. Has no effect without `-k`. |
+| `-od`, `--only-dirs` | Only return folders whose names contain a keyword, and no files. Implies `-id`. Requires `-k`, since folders match on keywords only. Subfolders of a matched folder are still searched. |
 | `-ih`, `--include-hidden` | Also search hidden files and folders (names starting with `.`, plus files with the hidden attribute on Windows). Hidden are skipped by default. |
 | `-j`, `--jobs` | Number of worker processes scanning at the same time (default: 16). Values below 1 fall back to the default. |
 | `-h`, `--help` | Show the help text. |
@@ -75,6 +76,12 @@ Also list folders with "street" in the name, not just files:
 ff ~/Projects -k street -id
 ```
 
+List only folders with "street" in the name, without any files:
+
+```bash
+ff ~/Projects -k street -od
+```
+
 
 Include hidden folders such as `.config`:
 
@@ -104,10 +111,10 @@ Results are then grouped by root, then by folder relative to that root:
 ```
 '/mnt/disk2':  3 matches in 412 ms
   * Projects/Characters/Stormtrooper/
-    1.    61.2 MB  2023-08-02  Stormtrooper.blend
-    2.    58.9 MB  2023-07-28  Stormtrooper.blend1
+    1.    61.2 MB  02-08-2023  Stormtrooper.blend
+    2.    58.9 MB  28-07-2023  Stormtrooper.blend1
   * Projects/Characters/
-    3.      <DIR>  2025-12-19  Stormtrooper_Rigged/
+    3.      <DIR>  19-12-2025  Stormtrooper_Rigged/
 
 Scanned 268,886. Matched 3. Took 412 ms. Total size 120.1 MB
 ```
