@@ -35,10 +35,25 @@ def _sgr(code: str) -> str:
     return f"\033[{code}m" if USE_COLOUR else ""
 
 
+# Colour codes and OSC 8 links, so searches look at the visible text only
+ANSI = re.compile(r"\033\[[0-9;]*m|\033\]8;;.*?\033\\")
 HL = _sgr("1;4;33")  # bold + underline + yellow
 MUTED = _sgr("38;5;248")  # light grey:
 LINK = _sgr("4;94")  # underline + bright blue
 RESET = _sgr("0")
+
+
+class Nav:
+    """
+    Commands for the built-in basic ass pager.
+    Each tuple lists the accepted inputs.
+    """
+
+    next: tuple[str, ...] = ("", "n", "next", "d", "down")
+    prev: tuple[str, ...] = ("p", "prev", "u", "up")
+    top: tuple[str, ...] = ("t", "top")
+    bottom: tuple[str, ...] = ("b", "bottom")
+    quit: tuple[str, ...] = ("q", "quit", "exit", "stop")
 
 
 class RootResult(NamedTuple):
@@ -91,7 +106,7 @@ class Matcher:
 
 class Progress:
     """
-    One live line "N files scanned..." per root on stderr, redrawn in place.
+    One live line "N entries scanned..." per root on stderr, redrawn in place.
 
     Only the main thread writes `counts` and `elapsed`.
     One background thread redraws all lines every `interval` seconds.
@@ -161,10 +176,12 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         ff /mnt/disk2 -f blend                    every .blend file
         ff /mnt/disk2 -f 'blend*'                 .blend files plus numbered backups
         ff ~/Projects -k trooper -f blend fbx     keywords and file types together
-        ff ~/Projects -k street -id               also match folder names
-        
+        ff ~/Projects -k street -id            also match folder names   
+        ff ~/Projects -k street -od               only folder names, no files
+        ff /mnt/hdd -f blend -j 4                 fewer workers, for a spinning hard drive
+
 Keep roots before -k/-f, or use -- to separate them:
-ff -k trooper -- /mnt/a /mnt/b""",
+        ff -k trooper -- /mnt/a /mnt/b""",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
@@ -223,7 +240,7 @@ ff -k trooper -- /mnt/a /mnt/b""",
     if not args.keywords and not args.file_types:
         parser.error("give at least one of -k/--keywords or -f/--file-types")
 
-    # If force --include-dirs if --only-dirs is True
+    # --only-dirs implies --include-dirs
     if args.only_dirs:
         args.include_dirs = True
 
@@ -232,7 +249,7 @@ ff -k trooper -- /mnt/a /mnt/b""",
 
     # Process incorrect jobs
     if args.jobs < 1:
-        print(f"{HL}[WARN]{RESET}: Invalid jobs amount, defaulting to {parser.get_default('jobs')}", file=sys.stderr)
+        print(f"[WARN] Invalid jobs amount, defaulting to {parser.get_default('jobs')}", file=sys.stderr)
         args.jobs = parser.get_default("jobs")  # Set to default
 
     return args
@@ -280,7 +297,51 @@ def adaptable_time_notation(seconds: float) -> str:
     return " ".join(parts)
 
 
-def basic_ass_navigation(text: list[str]): ...
+def basic_ass_navigation(lines: list[str]) -> None:
+    """Built-in pager for when no real one is available, one screen of lines at a time."""
+    page_size = max(shutil.get_terminal_size().lines - 2, 5)
+    pages = -(-len(lines) // page_size)
+    page = 0
+
+    while True:
+        start = page * page_size
+        sys.stdout.write("\033[2J\033[H")  # Clear screen, cursor to top
+        sys.stdout.write("\n".join(lines[start : start + page_size]) + "\n")
+
+        try:
+            cmd = input(
+                f"-- page {page + 1}/{pages} -- [Enter] next  [p]rev  [t]op  [b]ottom  [number] page  [/text] find  [q]uit: "
+            )
+        except EOFError:  # CTRL + D or CTRL + Z
+            break
+
+        cmd = cmd.strip().casefold()
+
+        if cmd in Nav.quit:
+            break
+        elif cmd in Nav.next:
+            page = min(page + 1, pages - 1)
+        elif cmd in Nav.prev:
+            page = max(page - 1, 0)
+        elif cmd in Nav.top:
+            page = 0
+        elif cmd in Nav.bottom:
+            page = pages - 1
+        elif cmd.isdigit():
+            page = min(max(int(cmd) - 1, 0), pages - 1)
+        elif cmd.startswith("/") and len(cmd) > 1:
+            # Next line after "this" page ignoring colour codes
+            pin = cmd[1:]
+            hit = next(
+                (i for i in range(start + page_size, len(lines)) if pin in ANSI.sub("", lines[i]).casefold()),
+                None,
+            )
+            if hit is not None:
+                page = hit // page_size
+
+        # Unknown: show same page again
+
+    print(lines[-1])  # "Scanned, matched, etc summary"
 
 
 def get_pager() -> Optional[list[str]]:
@@ -304,26 +365,35 @@ def get_pager() -> Optional[list[str]]:
 
 def show(text: str) -> None:
     """
-    Print text, or open it in a pager when stdout is a terminal for searchable and scrollable long results.
+    Print text, or page through it when stdout is a terminal: a real pager (less) if available, otherwise the built-in basic-ass one.
     """
-    pager = get_pager() if sys.stdout.isatty() else None
-    if not pager:
+    if not sys.stdout.isatty():
         sys.stdout.write(text)
-        basic_ass_navigation()
         return
 
-    # -R keeps colours
-    # -F exits at once if it fits on screen
-    # -X leaves text after quitting
-    # -i for case-insensitive searches.
-    env = {**os.environ, "LESS": os.environ.get("LESS", "-RFXi"), "LESSCHARSET": "utf-8"}
+    pager = get_pager()
+    if pager:
+        # -R keeps colours
+        # -F exits at once if it fits on screen
+        # -X leaves text after quitting
+        # -i for case-insensitive searches.
+        env = {**os.environ, "LESS": os.environ.get("LESS", "-RFXi"), "LESSCHARSET": "utf-8"}
 
-    # CTRL + C to stop a search, prevent it from terminating script
-    old_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
-    try:
-        subprocess.run(pager, input=text, encoding="utf-8", errors="replace", env=env)
-    finally:
-        signal.signal(signal.SIGINT, old_handler)
+        # CTRL + C to stop a search, prevent it from terminating script
+        old_handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            subprocess.run(pager, input=text, encoding="utf-8", errors="replace", env=env)
+        finally:
+            signal.signal(signal.SIGINT, old_handler)
+
+        return
+
+    lines = text.rstrip("\n").splitlines()
+    if len(lines) < shutil.get_terminal_size().lines or not sys.stdin.isatty():
+        sys.stdout.write(text)
+        return
+
+    basic_ass_navigation(lines)
 
 
 def osc8_link(text: str, path: Path) -> str:
@@ -383,7 +453,7 @@ def print_results(results: list[RootResult], matcher: Matcher) -> None:
                     name += "/"
                 print(f"    {n:0{digits}d}. {MUTED}{metadata}{RESET}  {osc8_link(name, f)}")
 
-    # Total size text visible or not depending if not size is registed, liklely meaning only folders themselves were matched.
+    # Total size text visible or not depending if not size is registered, likely meaning only folders themselves were matched.
     total_size_text = f"Total size {adaptable_file_size(total_file_size)}" if total_file_size else ""
 
     print(
@@ -461,7 +531,7 @@ def scan_folders(
             if matcher.matches(entry.name):
                 found.append(Path(entry.path))
 
-    return TaskResult(scanned, found, stack)
+    return TaskResult(scanned=scanned, found=found, subdirs=stack)
 
 
 def scan_roots(
@@ -510,12 +580,12 @@ def scan_roots(
         while owner:
             future = finished.get()
             idx = owner.pop(future)
-            folder = future.result()  # re-raises if the worker hit an unexpected error
+            task = future.result()  # re-raises if the worker hit an unexpected error
 
-            found[idx].extend(folder.found)
-            scanned[idx] += folder.scanned
+            found[idx].extend(task.found)
+            scanned[idx] += task.scanned
             pending[idx] -= 1
-            for subdir in folder.subdirs:
+            for subdir in task.subdirs:
                 submit(idx, subdir)  # leftovers become new tasks
 
             progress.counts[idx] = scanned[idx]
