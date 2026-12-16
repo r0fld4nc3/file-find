@@ -25,6 +25,8 @@ from typing import NamedTuple, Optional, Union
 
 _IS_WINDOWS: bool = platform.system().casefold() == "windows"
 
+_THRESHOLD_RESULTS_FOR_PAGER: int = 200
+
 # Colours and links when printing to terminal.
 # Piping to file clean
 USE_COLOUR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
@@ -367,7 +369,12 @@ def show(text: str) -> None:
     """
     Print text, or page through it when stdout is a terminal: a real pager (less) if available, otherwise the built-in basic-ass one.
     """
-    if not sys.stdout.isatty():
+    lines = text.rstrip("\n").splitlines()
+    lines_len: int = len(lines)
+    switch_to_pager: bool = lines_len > _THRESHOLD_RESULTS_FOR_PAGER and lines_len >= shutil.get_terminal_size().lines
+
+    # Standard write without needing to call for a pager
+    if not sys.stdout.isatty() or not switch_to_pager:
         sys.stdout.write(text)
         return
 
@@ -388,8 +395,8 @@ def show(text: str) -> None:
 
         return
 
-    lines = text.rstrip("\n").splitlines()
-    if len(lines) < shutil.get_terminal_size().lines or not sys.stdin.isatty():
+    # Uncaught pager call
+    if not sys.stdout.isatty():
         sys.stdout.write(text)
         return
 
