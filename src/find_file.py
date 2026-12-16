@@ -412,7 +412,7 @@ def scan_folders(
             if matcher.matches(entry.name):
                 found.append(Path(entry.path))
 
-    return TaskResult(stack, found, scanned)
+    return TaskResult(scanned, found, stack)
 
 
 def scan_roots(
