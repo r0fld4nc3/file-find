@@ -407,7 +407,9 @@ def osc8_link(text: str, path: Path) -> str:
     """Wrap text in OSC 8 hyperlink so it's clickable in supported terminals."""
     if not USE_COLOUR:
         return text
-    return f"\033]8;;{path.resolve().as_uri()}\033\\{text}\033]8;;\033\\"
+    # Prefer abspath, not resolve(): resolve() turns mapped drives (S:\) into \\server\share paths, and
+    # it needs a disk call (a network round trip) per link - very SLOW
+    return f"\033]8;;{Path(os.path.abspath(path)).as_uri()}\033\\{text}\033]8;;\033\\"
 
 
 def percent_of(total: Union[float, int], part: Union[float, int], decimals: int = 1) -> str:
