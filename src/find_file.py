@@ -81,15 +81,43 @@ class Matcher:
     Keyword and file type checks. Compiled once and shared by all workers.
 
     Keywords are one regex, so each name is checked with a single search.
+    With tight=1, a keyword must be at the start or end of the name. With tight=2, the name must be exactly a keyword. Both ignore a file's extension.
 
     File type patterns ('name*') are compiled the same with fnmatch.translate.
     """
 
-    def __init__(self, kwords: Optional[list[str]], f_types: Optional[list[str]]) -> None:
-        self.keywords = re.compile("|".join(re.escape(k.casefold()) for k in kwords)) if kwords else None
+    def __init__(self, kwords: Optional[list[str]], f_types: Optional[list[str]], tight: int = 0) -> None:
+        self.tight = tight
+
+        if kwords:
+            alternatives = "|".join(re.escape(k.casefold()) for k in kwords)
+            if tight >= 2:
+                # Tighter: the name (without extension) is exactly one of the keywords
+                pattern = f"^(?:{alternatives})$"
+            elif tight == 1:
+                # Tight: ^ = starts with a keyword, $ = ends with keyword. Both = "is exactly" it.
+                pattern = f"^(?:{alternatives})|(?:{alternatives})$"
+            else:
+                pattern = alternatives
+
+            self.keywords = re.compile(pattern)
+            # Same keywords, case-insensitive on the original name, for highlighting in the output
+            self.highlight = re.compile(pattern, re.IGNORECASE)
+        else:
+            self.keywords = self.highlight = None
+
         self.types = re.compile("|".join(translate(f.lstrip(".").casefold()) for f in f_types)) if f_types else None
-        # Same keywords, case-insensitive on the original name, for highlighting in the output
-        self.highlight = re.compile(self.keywords.pattern, re.IGNORECASE) if self.keywords else None
+
+    def _keyword_part(self, name: str, is_file: bool) -> str:
+        """The part of the name keywords are checked against. Tight mode ignores file extension."""
+        return os.path.splitext(name)[0] if self.tight and is_file else name
+
+    def highlighted(self, name: str, is_dir: bool = False) -> str:
+        """Name with matched keywords highlighted"""
+        if not self.highlight:
+            return name
+        part = self._keyword_part(name, not is_dir)
+        return self.highlight.sub(lambda m: f"{HL}{m.group(0)}{RESET}", part) + name[len(part) :]
 
     def matches(self, name: str, check_types: bool = True) -> bool:
         """
@@ -97,7 +125,7 @@ class Matcher:
         and when file types are provided as well as check_types is True, extension matches one of them.
         """
 
-        if self.keywords and not self.keywords.search(name.casefold()):
+        if self.keywords and not self.keywords.search(self._keyword_part(name, check_types).casefold()):
             return False
 
         if self.types and check_types:
@@ -202,6 +230,15 @@ Keep roots before -k/-f, or use -- to separate them:
     )
 
     parser.add_argument(
+        "-t",
+        "--tight",
+        action="count",
+        default=0,
+        help="Stricter keyword matching, ignoring a file's extension. "
+        "-t: keyword at the start or end of the name. -tt: the name is exactly the keyword.",
+    )
+
+    parser.add_argument(
         "-f",
         "--file-types",
         nargs="+",
@@ -252,6 +289,9 @@ Keep roots before -k/-f, or use -- to separate them:
     # One of -k or -f MUST be present
     if not args.keywords and not args.file_types:
         parser.error("give at least one of -k/--keywords or -f/--file-types")
+
+    if args.tight and not args.keywords:
+        parser.error("-t/--tight needs -k/--keywords")
 
     # --only-dirs implies --include-dirs
     if args.only_dirs:
@@ -477,10 +517,7 @@ def print_results(results: list[RootResult], matcher: Matcher) -> None:
                     metadata = " " * 22
 
                 # Substitute pattern with highlighted colour
-                # Don't highlight when matcher.highlight is None
-                name = (
-                    matcher.highlight.sub(lambda m: f"{HL}{m.group(0)}{RESET}", f.name) if matcher.highlight else f.name
-                )
+                name = matcher.highlighted(f.name, is_dir)
                 if is_dir:
                     name += "/"
                 print(f"    {n:0{digits}d}. {MUTED}{metadata}{RESET}  {osc8_link(name, f)}")
@@ -650,7 +687,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not roots:
         return 1
 
-    matcher = Matcher(args.keywords, args.file_types)
+    matcher = Matcher(args.keywords, args.file_types, args.tight)
 
     with Progress(roots) as progress:
         results = scan_roots(

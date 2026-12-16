@@ -10,7 +10,7 @@ A small CLI that recursively searches one or more folders for files whose names 
 ## Usage
 
 ```
-ff ROOT [ROOT ...] [-k KEYWORD [KEYWORD ...]] [-f TYPE [TYPE ...]] [-id] [-od] [-ih] [-j JOBS] [-pt MATCHES]
+ff ROOT [ROOT ...] [-k KEYWORD [KEYWORD ...]] [-t | -tt] [-f TYPE [TYPE ...]] [-id] [-od] [-ih] [-j JOBS] [-pt MATCHES]
 ```
 
 At least one of `-k` or `-f` is required. Running `ff` with no arguments shows the full help, including examples.
@@ -19,6 +19,7 @@ At least one of `-k` or `-f` is required. Running `ff` with no arguments shows t
 | --- | --- |
 | `ROOT` | One or more folders to start scanning from. If a path points to a file, its parent folder is picked and scanned. Paths that don't exist are skipped. |
 | `-k`, `--keywords` | One or more keywords to look for in file names. Matching is case-insensitive, and a file matches if its name contains *any* of the keywords. Optional if `-f` is given. Repeatable flag. |
+| `-t`, `--tight` | Stricter keyword matching, ignoring a file's extension. Requires `-k`.<br>`-t`: a keyword must be at the start or the end of the name, or be the whole name. `-k 01 -t` matches `01.chf`, `01_intro.mp4` and `track_01.wav`, but not `2001_report.pdf`.<br>`-tt`: the name must be exactly a keyword. `-k 01 -tt` matches `01.chf` and `01`, but not `01_intro.mp4`. |
 | `-f`, `--file-types` | One or more file extensions to restrict results to, with or without the dot (`blend` or `.blend`). Used without `-k`, it lists every file of those types. Supports wildcards: `*` matches anything, `?` matches one character and `[0-9]` matches one digit, so `'blend*'` matches `.blend`, `.blend1`, `.blend2` and so on. Quote patterns with wildcards so the shell doesn't expand them first. Repeatable flag. |
 | `-id`, `--include-dirs` | Also return folders whose names contain a keyword. Folders match on keywords only, and `-f` doesn't apply to them. Files inside a matched folder are still searched as usual. Has no effect without `-k`. |
 | `-od`, `--only-dirs` | Only return folders whose names contain a keyword, and no files. Implies `-id`. Requires `-k`, since folders match on keywords only. Subfolders of a matched folder are still searched. |
@@ -33,6 +34,18 @@ Find anything with "alias" or "custom" in the name, in two folders:
 
 ```bash
 ff ~/Downloads /mnt/share -k alias custom
+```
+
+Find a file you only half remember: its name starts or ends with "01", or is just "01", whatever the extension:
+
+```bash
+ff /mnt/disk2 -k 01 -t
+```
+
+Find a file named exactly "01", whatever its extension:
+
+```bash
+ff /mnt/disk2 -k 01 -tt
 ```
 
 Find only `.blend` files with "that_project" in the name:
