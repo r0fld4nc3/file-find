@@ -30,6 +30,7 @@ _SIZE_UNITS: tuple[str, ...] = ("B", "KiB", "MiB", "GiB", "TiB")
 
 _THRESHOLD_RESULTS_FOR_PAGER: int = 500
 _THRESHOLD_RESULTS_FOR_PAGER_MIN: int = 10
+_THREADS_DEFAULT_NUM: int = 32
 
 # Colours and links when printing to terminal.
 # Piping to file clean
@@ -270,8 +271,8 @@ Keep roots before -k/-f, or use -- to separate them:
         "-j",
         "--jobs",
         type=int,
-        default=16,
-        help="Number of worker processes scanning at the same time (default: 16). "
+        default=_THREADS_DEFAULT_NUM,
+        help=f"Number of worker processes scanning at the same time (default: {_THREADS_DEFAULT_NUM}). "
         "Lower for a hard drive, raise for network shares.",
     )
 
