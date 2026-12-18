@@ -222,7 +222,13 @@ Keep roots before -k/-f, or use -- to separate them:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
-    parser.add_argument("roots", nargs="+", type=Path, help="One or more root folders to start scanning from.")
+    parser.add_argument(
+        "roots",
+        nargs="*",
+        default=[Path.cwd()],
+        type=Path,
+        help="One or more root folders to start scanning from. (default: current directory)",
+    )
 
     parser.add_argument(
         "-k",
